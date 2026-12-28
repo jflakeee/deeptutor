@@ -12,6 +12,7 @@ for(const [q,src] of [['연필 한 타스','units.md'],['그림자는 어떻게 
  assert.equal(hits[0].name,src)
  assert.ok(scope.tutorPrompt(q,hits).includes(hits[0].body))
 }
+assert.ok(search('연필 한 타스').every(hit=>hit.name==='units.md'))
 assert.equal(search('zzzzxxx').length,0)
 const h=[{id:0,ok:true,date:'2028-02-28'},{id:0,ok:true,date:'2028-02-29'}]
 const next=()=>scope.review(h,'2028-02-28').find(c=>!c.id).due

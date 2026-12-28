@@ -20,3 +20,5 @@ __pycache__/
 dist/
 .DS_Store
 deeptutor-backup*.json
+
+!video/ten-frame.mp4

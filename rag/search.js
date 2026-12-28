@@ -25,7 +25,9 @@ function indexDocs(docs){
     }
   }
   return query=>{
-    const q=[...terms(query)]
+    const raw=[...terms(query)]
+    const specific=raw.filter(k=>k.length>1||/^[0-9]$/.test(k))
+    const q=specific.length?specific:raw
     return chunks.map(({keys,head,...item})=>{
       let score=0
       for(const k of q) if(keys.has(k))score+=(head.has(k)?1.75:1)*Math.log(1+chunks.length/df.get(k))

@@ -24,7 +24,7 @@ function video(){
  <h3 id="caption"></h3><input id="scrub" aria-label="재생 위치" type="range" value="0" min="0" step="0.01" max="22" oninput="pauseMovie();drawMovie(+this.value)">
  <div class="row"><button class="primary" id="play" onclick="playMovie()">▶ 재생</button><span id="timer"></span><button onclick="pauseMovie();drawMovie(0)" id="rewind">처음으로</button></div>
  <label class="flex"><input style="width:auto;margin:0" type="checkbox" id="voice" ${'speechSynthesis' in window?'':'disabled'}> 기기 음성으로 읽기</label>
- <button id="record" onclick="recordMovie()">영상 저장 · 무음</button><p class="sub" id="recInfo">저장할 때는 이 화면을 22초 동안 유지해 주세요.</p></section>
+ <button id="record" onclick="recordMovie()">영상 저장 · 무음</button> ${location.protocol==="https:"&&location.hostname==="jflakeee.github.io"?'<a class="button" href="./video/ten-frame.mp4" download>MP4 받기</a>':""}<p class="sub" id="recInfo">저장할 때는 이 화면을 22초 동안 유지해 주세요.</p></section>
  <aside class="card"><h2>강의 순서</h2>${captions.map(([sec,line])=>`<div class="task"><button class="text seek" onclick="pauseMovie();drawMovie(${sec})">0:${String(sec).padStart(2,'0')}</button><span>${line}</span></div>`).join('')}<div class="task"><button onclick="go('studio')">직접 해 보기 →</button></div></aside></div>`
  drawMovie(0)
  if(!window.MediaRecorder||!el('movie').captureStream){
