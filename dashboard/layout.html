@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>DeepTutor · 오늘의 공부</title>
+<style>/* STYLE */</style>
+</head>
+<body>
+<header><div class="bar">
+<a class="logo" href="#home" aria-label="DeepTutor 홈"><svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="12" fill="#116254"/><path d="M8 12 Q14 11 19 15V30 Q14 26 8 27Z" fill="#ffda81"/><path d="M32 12 Q26 11 21 15V30 Q26 26 32 27Z" fill="#fff"/><circle cx="20" cy="9" r="3" fill="#faf4dc"/></svg>DeepTutor</a>
+<nav id="nav" aria-label="학습 메뉴"></nav>
+<button id="account" class="soft" onclick="go('settings')"></button>
+</div></header>
+<main id="main"></main>
+<footer><span>DeepTutor &nbsp; / &nbsp; 나의 학습 공간</span><button class="text" id="saveState" onclick="go('settings')"></button></footer>
+<div role="status" id="toast"></div>
+<dialog id="modal"><form id="planForm"><div class="row"><h2>학습 일정</h2><button type="button" class="soft" onclick="el('modal').close()">닫기</button></div>
+<label>할 일<input name="title" required maxlength="64" placeholder="예) 수학 오답 세 문제 풀기"></label>
+<label>날짜<input name="date" type="date" min="1900-01-01" max="9999-12-31" required></label>
+<label>시작 시간<input name="time" type="time" required></label>
+<button class="primary" type="submit">저장하기</button></form></dialog>
+<script>
+'use strict'
+const library=/* DOCS */;
+ /* CODE */
+</script>
+</body></html>
