@@ -15,6 +15,20 @@ class Model(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({'choices':[{'message':{'content':body['messages'][1]['content']}}]}).encode())
 
 class Test(unittest.TestCase):
+    def test_private(self):
+        from unittest.mock import patch
+        from private_backup import private
+        for visibility,allowed in [('private',True),('public',False),('internal',False)]:
+            meta={'visibility':visibility,'private':visibility!='public','full_name':'owner/example'}
+            with patch('private_backup.api',return_value=meta):
+                if allowed:
+                    self.assertEqual(private('owner/example'),'repos/owner/example/contents/books/')
+                else:
+                    with self.assertRaises(ValueError):
+                        private('owner/example')
+                with self.assertRaises(ValueError):
+                    private('owner/other')
+
     def test_endpoint(self):
         def start(handler):
             server=ThreadingHTTPServer(('127.0.0.1',0),handler)
@@ -25,6 +39,16 @@ class Test(unittest.TestCase):
         url=start(serve.Handler)
         mock=start(Model)
         with patch.object(serve,'ORIGIN',url),patch.dict(os.environ,{'DT_MODEL':'test','DT_CHAT_URL':mock,'DT_API_KEY':''}):
+            data=b'DTBOOK1\n'+bytes(80)
+            post=Request(url+'/private-backup',data=data,headers={'Content-Type':'application/octet-stream'})
+            with self.assertRaises(HTTPError) as blocked:
+                urlopen(post)
+            self.assertEqual(blocked.exception.code,403)
+            post.add_header('Origin',url)
+            with patch.dict(os.environ,{'DT_BACKUP_REPO':'owner/example'}),patch('private_backup.upload',return_value='test.dtbook') as upload:
+                with urlopen(post) as r:
+                    self.assertEqual(json.load(r)['name'],'test.dtbook')
+                upload.assert_called_once()
             with urlopen(url) as r:
                 self.assertIn(b'DeepTutor',r.read())
             req=Request(url+'/ask',data=json.dumps({'prompt':'질문 [1]'}).encode(),headers={'Content-Type':'application/json'})

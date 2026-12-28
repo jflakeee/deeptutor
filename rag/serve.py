@@ -1,6 +1,8 @@
 """Optional, loopback-only server for the local dashboard and OpenAI-compatible chat."""
 import json
 import os
+import sys
+import tempfile
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
@@ -10,6 +12,15 @@ HOST = '127.0.0.1'
 PORT = 8765
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = f'http://{HOST}:{PORT}'
+sys.path.insert(0, str(ROOT/'scripts'))
+import private_backup
+
+def archive_target():
+    repo=os.getenv('DT_BACKUP_REPO','')
+    if not repo:
+        raise ValueError('Backup is not configured')
+    return repo
+
 
 def generate(prompt):
     url = os.getenv('DT_CHAT_URL', 'http://127.0.0.1:11434/v1/chat/completions')
@@ -37,11 +48,41 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.headers.get('Host') == ORIGIN[7:] and self.path.startswith('/pdf/assets/'):
+            import mimetypes
+            directory = (ROOT/'pdf/assets').resolve()
+            file = (ROOT/self.path[1:]).resolve()
+            if not file.is_relative_to(directory) or not file.is_file():
+                return self.send_error(404)
+            kind = 'text/javascript' if file.suffix in ('.js','.mjs') else mimetypes.guess_type(file.name)[0] or 'application/octet-stream'
+            self.respond(200,file.read_bytes(),kind)
+            return
         if self.path not in ('/', '/index.html') or self.headers.get('Host') != ORIGIN[7:]:
             return self.send_error(404)
         self.respond(200,(ROOT/'index.html').read_bytes(),'text/html')
 
+    def backup(self):
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if self.headers.get_content_type() != 'application/octet-stream' or not 52 < size <= 95*1024*1024:
+                return self.send_error(400)
+            repo = archive_target()
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)/'book.dtbook'
+                data = self.rfile.read(size)
+                if len(data)!=size or not data.startswith((b'DTBOOK1\n', b'DTBOOK2\n')):
+                    return self.send_error(400)
+                path.write_bytes(data)
+                name = private_backup.upload(repo,path)
+            self.respond(201,json.dumps({'repo':repo,'name':name}).encode())
+        except Exception:
+            self.respond(502,json.dumps({'error':'비공개 저장소 설정, GitHub CLI 로그인과 쓰기 권한을 확인하세요.'}).encode())
+
     def do_POST(self):
+        if (self.path=='/private-backup' and self.headers.get('Origin')==ORIGIN
+                and self.headers.get('Host')==ORIGIN[7:]):
+            return self.backup()
+
         if (self.path != '/ask' or self.headers.get('Origin') != ORIGIN
                 or self.headers.get('Host') != ORIGIN[7:]
                 or self.headers.get_content_type() != 'application/json'):

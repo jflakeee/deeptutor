@@ -22,3 +22,6 @@ dist/
 deeptutor-backup*.json
 
 !video/ten-frame.mp4
+
+*.dtbook
+*.traineddata

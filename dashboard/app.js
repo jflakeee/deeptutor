@@ -5,7 +5,7 @@ let anim=0,timeout,selected=dateKey(),editing='',current=0,query='',profile=0
 function fresh(name){return {name,events:[],history:[],docs:[]}}
 function valid(s){
  const day=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&dateKey(new Date(d+'T12:00:00'))===d
- return Array.isArray(s)&&s.length>0&&s.every(u=>typeof u.name==='string'&&u.name.length<=18&&
+ return Array.isArray(s)&&s.length>0&&s.every(u=>(!u.shelf||typeof u.shelf==='string')&&typeof u.name==='string'&&u.name.length<=18&&
  Array.isArray(u.events)&&u.events.every(e=>typeof e.id==='string'&&/^[a-z0-9-]+$/.test(e.id)&&day(e.date)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)&&typeof e.done==='boolean'&&typeof e.title==='string'&&e.title.length<=64)&&
  Array.isArray(u.history)&&u.history.every(h=>Number.isInteger(h.id)&&!!bank[h.id]&&typeof h.ok==='boolean'&&day(h.date))&&
  Array.isArray(u.docs)&&u.docs.every(d=>typeof d.name==='string'&&typeof d.body==='string'))
@@ -42,7 +42,7 @@ function render(){
  el('nav').innerHTML=Object.entries(nav).map(([k,v])=>`<a href="#${k}" ${k===active?'aria-current="page"':''}>${v}</a>`).join('')
  el('account').textContent=me().name+' ⌄'
  document.title=(nav[active]||'기록 관리')+' · DeepTutor'
- views[active]();window.scrollTo(0,0)
+ closeReader();views[active]();window.scrollTo(0,0)
 }
 function art(){
  let dots=''
@@ -66,6 +66,7 @@ function home(){
  const due=cards.filter(c=>c.seen&&c.due<=today).length
  const counts=Array.from({length:7},(_,i)=>{const d=shiftDay(today,i-6);return {day:days[new Date(d+'T12:00:00').getDay()],n:h.filter(x=>x.date===d).length}})
  selected=today
+ reloadBooks()
  main.innerHTML=`<div class="row head"><h1>오늘의 공부</h1><span class="sub">${pretty(today)}</span></div>
  <div class="grid"><div class="stack">
  <div class="hero"><article><span class="badge">오늘의 수학 &nbsp;·&nbsp; 덧셈</span><h2>10을 만들어 더하기</h2><p>구슬을 옮겨 8 + 5를 풀어 보세요.</p><button onclick="go('studio')">시작하기 &nbsp; →</button></article>${art()}</div>
@@ -79,7 +80,7 @@ function home(){
  <div class="card"><div class="row"><h2>최근 7일</h2><small>풀이 수</small></div>
  <div class="chart">${counts.map(c=>`<div><b>${c.n}</b><i style="height:${Math.round(90*c.n/Math.max(1,...counts.map(o=>o.n)))}px"></i><small>${c.day}</small></div>`).join('')}</div>
  <div class="row"><span>한 주 동안 푼 문제</span><b>${counts.reduce((n,c)=>n+c.n,0)}개</b></div></div>
- <button class="card row" onclick="go('library')">학습 자료 검색 <span>${library.length+me().docs.length}개 &nbsp; →</span></button></aside></div>`
+ <button class="card row" onclick="go('library')">학습 자료 검색 <span><span id="docCount">${library.length+me().docs.length+bookIndex.length}</span>개 &nbsp; →</span></button></aside></div>`
 }
 function plan(){
  const week=Array.from({length:7},(_,i)=>shiftDay(selected,i-(new Date(selected+'T12:00:00').getDay()+6)%7))

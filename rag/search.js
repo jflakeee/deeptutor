@@ -20,7 +20,7 @@ function indexDocs(docs){
         const body=row.slice(i,i+500)
         const head=terms(title+' '+heading), keys=terms(title+' '+heading+' '+body)
         keys.forEach(k=>df.set(k,(df.get(k)||0)+1))
-        chunks.push({name:doc.name,title,heading,body,keys,head})
+        chunks.push({bookId:doc.bookId,page:doc.page,name:doc.name,title,heading,body,keys,head})
       }
     }
   }

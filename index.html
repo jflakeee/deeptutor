@@ -92,6 +92,27 @@ dialog::backdrop{background:#132c2c66}
 #toast:empty{display:none}
 @media(max-width:930px){.grid{grid-template-columns:1fr}.hero svg{max-width:340px}nav{gap:12px}.bar{gap:5px}.logo{font-size:21px}}
 @media(max-width:740px){.bar{height:auto;flex-wrap:wrap;padding-top:12px}nav{width:100%;order:3;justify-content:space-between;gap:1px;height:50px;font-size:14px}main{padding:22px 0}.card{padding:18px}.head{margin-bottom:17px}.grid,.stack{gap:14px}.tiles{gap:7px}.metric{padding:14px 10px}.metric strong{font-size:24px}.hero{padding:23px;align-items:start;min-height:300px}.hero svg{width:53%;height:auto;top:auto;bottom:-7px;right:0}.hero p{margin-bottom:20px}.hero button{font-size:14px;padding:11px 14px}.row{flex-wrap:wrap;gap:6px}footer{flex-wrap:wrap}.task{flex-wrap:wrap}.task span{min-width:95px}.tabs button{padding:8px 11px}#account{max-width:46%}h2{font-size:19px}}
+.pdfPanel{margin-bottom:20px;background:linear-gradient(105deg,#ecf8ef,#fff)}
+.pdfPanel .row>div:first-child{flex:1;min-width:min(290px,100%)}
+.pdfPanel .task span{min-width:140px}
+.pdfPanel .task{flex-wrap:wrap}
+.pdfPanel h2{margin-bottom:4px}
+.reader{width:min(1280px,96%);height:min(920px,95dvh);max-width:96vw;max-height:95dvh;padding:20px}
+.reader .row{flex-wrap:wrap}
+.reader h2{max-width:80%}
+.reader .controls{margin:12px auto}
+.reader #pageNo{width:85px}
+.readerGrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(370px,1fr);gap:22px}
+#paper{background:#e9efec;padding:10px;overflow:auto;max-height:calc(95dvh - 178px);border-radius:16px}
+#paper canvas{aspect-ratio:auto;height:auto;cursor:zoom-in;margin:0;border-radius:3px}
+#paper canvas.zoom{width:175%;cursor:zoom-out}
+#notes{min-width:0;max-height:calc(95dvh - 178px);overflow:auto}
+#notes .tabs button{font-size:14px;padding:7px 10px}
+#notes textarea{font-weight:400;white-space:pre-wrap;tab-size:6;resize:vertical}
+#notes .tabs{gap:5px;margin-bottom:8px}
+#notes details{margin-bottom:16px}
+#pageStatus{color:var(--green);font-weight:bold}
+@media(max-width:850px){.pdfPanel .task span{flex-basis:100%}.readerGrid{grid-template-columns:minmax(0,1fr)}#paper{max-height:42dvh}#notes{max-height:none}.reader{padding:15px}.reader h2{font-size:17px;max-width:70%}.reader button{padding:7px 10px}.pdfPanel .row{flex-direction:column;align-items:start}}
 </style>
 </head>
 <body>
@@ -133,7 +154,7 @@ function indexDocs(docs){
         const body=row.slice(i,i+500)
         const head=terms(title+' '+heading), keys=terms(title+' '+heading+' '+body)
         keys.forEach(k=>df.set(k,(df.get(k)||0)+1))
-        chunks.push({name:doc.name,title,heading,body,keys,head})
+        chunks.push({bookId:doc.bookId,page:doc.page,name:doc.name,title,heading,body,keys,head})
       }
     }
   }
@@ -344,6 +365,557 @@ function recordMovie(){
  }
 }
 
+// Words in a row stay together. Wide gaps indicate potential column breaks.
+function groupPage(items){
+ const rows=[]
+ for(const it of items){
+   if(!it.str?.trim())continue
+   const x=it.transform[4],y=it.transform[5],h=Math.max(4,Math.abs(it.height||it.transform[3]))
+   let row=rows.find(r=>Math.abs(r.y-y)<Math.min(r.h,h)*.42)
+   if(!row){row={y,h,words:[]};rows.push(row)}
+   row.words.push({x,end:x+it.width,s:it.str})
+ }
+ const lines=rows.sort((a,b)=>b.y-a.y).map(r=>{
+   let end=0,s=''
+   for(const w of r.words.sort((a,b)=>a.x-b.x)){
+     const gap=w.x-end
+     s+=(s?(gap>r.h*1.35?'\t':gap>r.h*.13?' ':''):'')+w.s
+     end=w.end
+   }
+   return s.trim()
+ })
+ return {text:lines.join('\n'),table:lines.filter(s=>s.includes('\t')).join('\n')}
+}
+function regions(ops,codes,view){
+ const boxes=[],stack=[]
+ let m=view.transform.slice()
+ for(let i=0;i<ops.fnArray.length;i++){
+   const op=ops.fnArray[i],v=ops.argsArray[i]
+   if(op===codes.save)stack.push(m.slice())
+   if(op===codes.restore&&stack.length)m=stack.pop()
+   if(op===codes.transform){
+     const [a,b,c,d,e,f]=m,[p,q,r,s,x,y]=v
+     m=[a*p+c*q,b*p+d*q,a*r+c*s,b*r+d*s,a*x+c*y+e,b*x+d*y+f]
+   }
+   if(op===codes.paintImageXObject||op===codes.paintInlineImageXObject){
+     const [a,b,c,d,e,f]=m
+     const x=Math.max(0,e+Math.min(0,a)+Math.min(0,c)),y=Math.max(0,f+Math.min(0,b)+Math.min(0,d))
+     const width=Math.min(view.width,e+Math.max(0,a)+Math.max(0,c))-x
+     const height=Math.min(view.height,f+Math.max(0,b)+Math.max(0,d))-y
+     if(width>8&&height>8)boxes.push([x/view.width,y/view.height,width/view.width,height/view.height])
+   }
+ }
+ return boxes
+}
+function snippets(text){
+ const clean=text.replace(/[\t ]+/g,' ').trim()
+ const parts=clean.split(/(?<=[.!?。])\s+|\n+/).map(t=>t.trim()).filter(Boolean)
+ return (parts.filter(t=>t.length>=10).length?parts.filter(t=>t.length>=10):parts).slice(0,60)
+}
+function lessonParts(text,n=0){
+ const parts=snippets(text)
+ if(!parts.length)return null
+ const sentence=parts[n%parts.length].slice(0,145)
+ const tokens=sentence.match(/[0-9]+(?:\.[0-9]+)?|[가-힣]{2,}|[A-Za-z]{2,}/g)||[]
+ const word=tokens.find(s=>/^[0-9]/.test(s))||tokens.find(s=>s.length>=3)||tokens[0]||sentence[0]
+ const question=sentence.split(word).join('▢▢')
+ return {sentence,word,question,parts,count:parts.length}
+}
+function pdfDocs(records){
+ return records.flatMap(book=>book.pages.map((p,i)=>({
+   name:book.name+' · '+(i+1)+'쪽',bookId:book.id,page:i+1,
+   body:p.text.replace(/^#/gm,'＃').replace(/\n/g,' ').trim()
+ })))
+}
+
+let dbHandle, pdfEngine, bookIndex=[],importJob=null
+function database(){
+ if(!dbHandle)dbHandle=new Promise((resolve,reject)=>{
+   const req=indexedDB.open('deeptutor-books-v1',1)
+   req.onupgradeneeded=()=>{
+     req.result.createObjectStore('books',{keyPath:'id'}).createIndex('owner','owner')
+     req.result.createObjectStore('originals')
+   }
+   req.onerror=()=>reject(req.error)
+   req.onsuccess=()=>resolve(req.result)
+ })
+ return dbHandle
+}
+async function booksTx(write,fn){
+ const db=await database()
+ return new Promise((resolve,reject)=>{
+   const t=db.transaction(['books','originals'],write?'readwrite':'readonly')
+   t.onabort=()=>reject(t.error||Error('저장이 중단됐어요.'))
+   t.onerror=()=>reject(t.error)
+   let req
+   try{req=fn(t.objectStore('books'),t.objectStore('originals'))}
+   catch(e){t.abort();reject(e)}
+   t.oncomplete=()=>resolve(req?.result)
+ })
+}
+function storeBook(book,file){
+ return booksTx(true,(books,files)=>{if(file)files.put(file,book.id);return books.put(book)})
+}
+function eraseBooks(ids){
+ return booksTx(true,(books,files)=>{for(const id of ids){books.delete(id);files.delete(id)}})
+}
+const originals=id=>booksTx(false,(_,files)=>files.get(id))
+const ownedBooks=owner=>booksTx(false,books=>books.index('owner').getAll(owner))
+function resetBooks(){
+ bookIndex=[]
+ if(importJob)importJob.cancelled=true
+ closeReader()
+}
+async function reloadBooks(){
+ if(!me().shelf||!window.indexedDB)return
+ const user=me()
+ try{
+   const records=await ownedBooks(user.shelf)
+   if(user!==me())return
+   bookIndex=records.sort((a,b)=>b.added-a.added)
+   if(el('bookList')){listBooks();if(query)lookup(query)}
+   if(el('docCount'))el('docCount').textContent=library.length+user.docs.length+records.length
+ }catch{notify('PDF 저장소를 열지 못했어요. 사이트 저장 권한을 확인하세요.')}
+}
+function pdfPanel(){
+ return `<section class="card pdfPanel"><div class="row"><div><h2>내 PDF 교재</h2><small>현재 학습자의 브라우저에 원본을 보관해요. 스캔본은 선택한 언어로 문자 인식을 시작해요.</small></div>
+ <div class="flex"><select style="width:auto" aria-label="스캔 인식 언어" id="ocrLang"><option value="kor">한글 OCR</option><option value="eng">영어 OCR</option><option value="kor+eng">한글+영어</option></select><button class="primary" id="pdfPick" onclick="el('pdfFile').click()">＋ PDF 업로드</button>
+ <input id="pdfFile" hidden type="file" accept="application/pdf,.pdf" onchange="importBook(this.files[0]);this.value=''">
+ <button onclick="el('encryptedFile').click()">백업 복원</button><input id="encryptedFile" hidden type="file" accept=".dtbook" onchange="unsealBook(this.files[0]);this.value=''"></div></div>
+ <small>최대 100MB · 암호가 없는 PDF · 교재 백업은 별도로 보관하세요. ${archiveLink('tree')?`<a target="_blank" rel="noopener noreferrer" href="${archiveLink('tree')}">GitHub 백업함 ↗</a>`:''}</small>
+ <div id="pdfProgress" role="status"></div><div id="bookList"></div></section>`
+}
+function listBooks(){
+ const list=el('bookList')
+ if(!list)return
+ list.innerHTML=bookIndex.map(b=>`<div class="task"><span><b>${esc(b.name)}</b><br><small>${b.pages.length}쪽 · 검색 가능 ${b.pages.filter(p=>p.text.trim()).length}쪽 · OCR ${b.pages.filter(p=>p.ocr).length}쪽</small></span>
+ <button class="soft" onclick="openBook('${b.id}',1)">교재 열기</button>
+ <button onclick="getOriginal('${b.id}')">원본 받기</button>
+ <button onclick="backupDialog('${b.id}')">비공개 백업</button>
+ <button class="text danger" onclick="deleteBook('${b.id}')">삭제</button></div>`).join('')
+ progress()
+}
+async function getOriginal(id){
+ const book=bookIndex.find(b=>b.id===id)
+ const file=await originals(id)
+ if(file&&bookIndex.includes(book))download(book.name,file)
+}
+async function deleteBook(id){
+ if(!confirm('이 기기에서 교재 원본과 추출한 자료를 삭제할까요?'))return
+ try{await eraseBooks([id]);await reloadBooks()}catch{notify('교재를 삭제하지 못했어요.')}
+}
+function progress(){
+ if(!el('pdfProgress'))return
+ const j=importJob
+ el('pdfPick').disabled=!!j
+ el('pdfProgress').innerHTML=j?`<div class="task"><span>${esc(j.message)}</span><button onclick="importJob.cancelled=true;this.disabled=true;this.textContent='중지 중'">중지</button></div><progress max="${j.total}" value="${j.done}"></progress>`:''
+}
+const assetRoot=()=>new URL('pdf/assets/',location.href).href
+async function loadPDF(blob){
+ const root=assetRoot()
+ if(!pdfEngine){
+   pdfEngine=await import(root+'pdf.min.mjs')
+   pdfEngine.GlobalWorkerOptions.workerSrc=root+'pdf.worker.min.mjs'
+ }
+ const task=pdfEngine.getDocument({data:new Uint8Array(await blob.arrayBuffer()),isEvalSupported:false,
+   cMapUrl:root+'cmaps/',cMapPacked:true,standardFontDataUrl:root+'standard_fonts/',wasmUrl:root+'wasm/',
+   useSystemFonts:true,maxImageSize:32000000})
+ try{return await task.promise}catch(e){await task.destroy();throw e}
+}
+async function raster(page,limit=1800){
+ const box=page.getViewport({scale:1})
+ const viewport=page.getViewport({scale:Math.min(4,limit/Math.max(box.width,box.height))})
+ const c=document.createElement('canvas');c.width=Math.ceil(viewport.width);c.height=Math.ceil(viewport.height)
+ await page.render({canvasContext:c.getContext('2d'),viewport}).promise
+ return c
+}
+async function ocrWorker(lang='kor'){
+ const base=assetRoot()
+ if(!window.Tesseract)await new Promise((resolve,reject)=>{
+   const s=document.createElement('script');s.src=base+'tesseract.min.js';s.onload=resolve;s.onerror=reject;document.head.append(s)
+ })
+ return window.Tesseract.createWorker(lang,1,{workerPath:base+'worker.min.js',langPath:base,corePath:base,workerBlobURL:false,logger:()=>{},errorHandler:()=>{}})
+}
+async function readScan(worker,page){
+ const canvas=await raster(page,1600)
+ const {data}=await worker.recognize(canvas,{}, {text:true,blocks:true})
+ const items=[]
+ for(const block of data.blocks||[])for(const p of block.paragraphs)for(const line of p.lines)for(const w of line.words){
+   const {x0,y0,x1,y1}=w.bbox
+   items.push({str:w.text,width:x1-x0,height:y1-y0,transform:[1,0,0,1,x0,-y1]})
+ }
+ return {text:data.text.trim(),table:groupPage(items).table}
+}
+async function importBook(file){
+ if(!file||importJob)return
+ const selectedUser=me()
+ if(!window.indexedDB||!persistent||!window.crypto?.randomUUID)return notify('일반 브라우저에서 HTTPS 자료실을 열고 저장 권한을 허용하세요.')
+ if(!file.size||file.size>104857600)return notify('100MB 이하의 PDF 파일을 선택하세요.')
+ if(!(await file.slice(0,1024).text()).includes('%PDF-'))return notify('PDF 원본을 선택하세요.')
+ if(importJob||me()!==selectedUser)return
+ const user=me()
+ if(!user.shelf){user.shelf=crypto.randomUUID();save();if(!persistent)return}
+ const job=importJob={lang:el('ocrLang').value,message:'PDF를 여는 중이에요.',done:0,total:1}
+ progress()
+ let pdf,worker,ocrFailed=false
+ try{
+   pdf=await loadPDF(file)
+   job.total=pdf.numPages
+   const book={id:crypto.randomUUID(),owner:user.shelf,name:file.name,added:Date.now(),pages:[]}
+   for(let i=1;i<=pdf.numPages;i++){
+     if(job.cancelled||me()!==user)return
+     job.message=`${i} / ${pdf.numPages}쪽 · 글과 그림을 읽고 있어요.`;progress()
+     const record={text:'',table:'',boxes:[],ocr:false}
+     let page
+     try{
+       page=await pdf.getPage(i)
+       Object.assign(record,groupPage((await page.getTextContent()).items))
+       try{record.boxes=regions(await page.getOperatorList(),pdfEngine.OPS,page.getViewport({scale:1}))}catch{}
+       if(!ocrFailed&&(!record.text.trim()||record.text.length<35&&record.boxes.some(b=>b[2]*b[3]>.35))){
+         job.message=`${i} / ${pdf.numPages}쪽 · OCR 처리 중`;progress()
+         try{
+           worker??=await ocrWorker(job.lang)
+           const scan=await readScan(worker,page)
+           if(scan.text.length>record.text.length){Object.assign(record,scan);record.ocr=true}
+         }catch{ocrFailed=true}
+       }
+     }catch{record.failed=true}
+     finally{page?.cleanup()}
+     book.pages.push(record);job.done=i;progress()
+     await new Promise(r=>setTimeout(r,0))
+   }
+   if(job.cancelled||user!==me())return
+   await storeBook(book,file)
+   if(user!==me())return
+   await reloadBooks()
+   notify(ocrFailed?'원본은 저장했어요. 인식되지 않은 쪽은 OCR을 다시 실행하세요.':'교재를 저장했어요. 자료실에서 검색할 수 있어요.')
+ }catch(e){
+   notify(e?.name==='PasswordException'?'비밀번호가 없는 사본을 선택하세요.':e?.name==='QuotaExceededError'?'저장 공간이 부족해요.':'PDF를 열거나 저장하지 못했어요. 원본과 인터넷 연결을 확인하세요.')
+ }finally{
+   importJob=null;progress()
+   if(job.cancelled)notify('가져오기를 중지했어요.')
+   await worker?.terminate();await pdf?.destroy()
+ }
+}
+
+const magic='DTBOOK1\n'
+async function bookKey(password,salt){
+ const raw=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey'])
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+}
+async function seal(book,blob,password){
+ const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12))
+ const json=new TextEncoder().encode(JSON.stringify({name:book.name,pages:book.pages}))
+ const length=new DataView(new ArrayBuffer(4));length.setUint32(0,json.length)
+ const full=await new Blob([length,json,blob]).arrayBuffer()
+ const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},await bookKey(password,salt),full)
+ const result=new Blob([magic,salt,iv,bytes],{type:'application/octet-stream'})
+ // Keep small backups lossless through text-only Git clients. Large books stay binary.
+ if(result.size>700000)return result
+ const raw=new Uint8Array(await result.arrayBuffer()),chunks=[]
+ for(let i=0;i<raw.length;i+=12288)chunks.push(btoa(String.fromCharCode(...raw.subarray(i,i+12288))))
+ return new Blob(['DTBOOK2\n',...chunks],{type:'application/octet-stream'})
+}
+async function unseal(file,password){
+ const bytes=await file.slice(0,8).text()==='DTBOOK2\n'
+   ? Uint8Array.from(atob(await file.slice(8).text()),c=>c.charCodeAt(0))
+   : new Uint8Array(await file.arrayBuffer())
+ if(new TextDecoder().decode(bytes.slice(0,8))!==magic)throw Error()
+ const key=await bookKey(password,bytes.slice(8,24))
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(24,36)},key,bytes.slice(36))
+ const len=new DataView(plain).getUint32(0)
+ const {name,pages}=JSON.parse(new TextDecoder().decode(plain.slice(4,4+len)))
+ const original=new Blob([plain.slice(4+len)],{type:'application/pdf'})
+ if(typeof name!=='string'||!name.toLowerCase().endsWith('.pdf')||!Array.isArray(pages)||!pages.length||
+ !pages.every(p=>typeof p.text==='string'&&typeof p.table==='string'&&Array.isArray(p.boxes)&&p.boxes.every(b=>Array.isArray(b)&&b.length===4&&b.every(x=>Number.isFinite(x)&&x>=0&&x<=1.001)))||
+ !(await original.slice(0,1024).text()).includes('%PDF-'))throw Error()
+ return {name,pages,original}
+}
+function archiveLink(action){
+ // Derive the companion repository from this project's Pages URL.
+ const url=new URL(location.href)
+ if(!url.hostname.endsWith('.github.io'))return ''
+ const owner=url.hostname.split('.')[0],project=url.pathname.split('/')[1]
+ if(!/^[a-z0-9-]+$/i.test(owner)||!/^[a-z0-9_-]+$/i.test(project))return ''
+ return `https://github.com/${owner}/${project}_private/${action}/main/books`
+}
+function backupDialog(id,file=null){
+ const user=me(),b=bookIndex.find(x=>x.id===id),dialog=document.createElement('dialog')
+ dialog.innerHTML=`<form><div class="row"><h2>${file?'교재 복원':'비공개 백업'}</h2><button type="button">닫기</button></div>
+ <p>${file?'백업을 만들 때 정한 암호를 입력하세요. 현재 학습자에게 사본을 추가해요.':'원본과 수정한 글을 암호화한 .dtbook 파일로 내려받아요. 암호를 잊으면 복원할 수 없어요.'}</p>
+ <label>백업 암호<input type="password" required minlength="10" placeholder="10자 이상" autocomplete="off"></label>
+ ${file?'':'<label>암호 확인<input type="password" required minlength="10" autocomplete="off"></label>'}
+ <button type="submit" class="primary">${file?'복원하기':'암호화 파일 받기'}</button>
+ ${!file&&location.hostname==='127.0.0.1'?'<button type="submit" value="remote">GitHub에 직접 저장</button>':''}
+ <p role="status"></p></form>`
+ document.body.append(dialog);dialog.showModal()
+ dialog.querySelector('[type=button]').onclick=()=>dialog.close()
+ dialog.onclose=()=>dialog.remove()
+ dialog.querySelector('form').onsubmit=async e=>{
+   e.preventDefault()
+   const [a,c]=dialog.querySelectorAll('input'),out=dialog.querySelector('[role=status]'),submit=e.submitter||dialog.querySelector('[type=submit]')
+   if(c&&c.value!==a.value){out.textContent='두 암호가 달라요.';return}
+   const remote=submit.value==='remote'
+   if(remote&&!confirm('로컬 서버에 설정한 비공개 GitHub 저장소에 암호화한 교재 사본을 보낼까요?'))return
+   dialog.querySelectorAll('[type=submit]').forEach(x=>x.disabled=true);out.textContent='처리 중이에요.'
+   try{
+     if(file){
+       const {name,pages,original}=await unseal(file,a.value)
+       if(!dialog.open||user!==me())return
+       if(!user.shelf){user.shelf=crypto.randomUUID();save()}
+       if(!persistent)throw Error()
+       await storeBook({name,pages,id:crypto.randomUUID(),owner:user.shelf,added:Date.now()},original)
+       await reloadBooks();notify('교재를 복원했어요.')
+     }else{
+       const blob=await seal(b,await originals(id),a.value)
+       if(!dialog.open)return
+       if(remote){
+         if(blob.size>95*1024*1024){out.textContent='직접 저장은 95MB 이하만 가능해요.';return}
+         const res=await fetch('/private-backup',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:blob})
+         const result=await res.json()
+         out.textContent=res.ok?'저장 완료 · '+result.repo+'/books/'+result.name:result.error
+         a.value=c.value=''
+         return
+       }
+       download('book-'+crypto.randomUUID()+'.dtbook',blob)
+       if(archiveLink('upload')){
+         a.value=c.value=''
+         out.innerHTML=`암호화 파일을 받았어요. GitHub에 보관하려면 아래에서 방금 받은 .dtbook 파일만 선택하세요. 저장소의 Private 표시를 먼저 확인하세요.<br><a target="_blank" rel="noopener noreferrer" class="button" href="${archiveLink('upload')}">GitHub에 파일 올리기 ↗</a>`
+         return
+       }
+     }
+     dialog.close()
+   }catch{out.textContent=file?'암호와 파일 형식, 저장 공간을 확인하세요.':'백업 파일을 만들지 못했어요.'}
+   finally{dialog.querySelectorAll('[type=submit]').forEach(x=>x.disabled=false)}
+ }
+}
+async function unsealBook(f){
+ if(!f)return
+ if(![magic,'DTBOOK2\n'].includes(await f.slice(0,8).text())||f.size>180000000)return notify('교재 백업 파일을 확인하세요.')
+ backupDialog(null,f)
+}
+
+let reader=null
+function closeReader(){
+ const r=reader
+ if(!r)return
+ reader=null
+ cancelAnimationFrame(r.animation)
+ if(r.rec?.state==='recording')r.rec.stop()
+ if(r.talking)window.speechSynthesis?.cancel()
+ r.pdf?.destroy()
+ r.dialog.remove()
+}
+async function openBook(id,num){
+ closeReader()
+ const book=bookIndex.find(x=>x.id===id)
+ if(!book)return
+ const dialog=document.createElement('dialog')
+ const r=reader={book,dialog,num}
+ dialog.className='reader'
+ dialog.innerHTML=`<div class="row"><h2>${esc(book.name)}</h2><button onclick="closeReader()">닫기 ✕</button></div>
+ <div class="row controls"><div class="flex"><button id="prevPage" onclick="showPage(reader.num-1)">‹ 이전</button>
+ <input type="number" min="1" max="${book.pages.length}" aria-label="쪽 번호" id="pageNo" onchange="showPage(+this.value)">
+ <span>/ ${book.pages.length}쪽</span><button id="nextPage" onclick="showPage(reader.num+1)">다음 ›</button></div>
+ <button class="soft" onclick="getOriginal(reader.book.id)">원본 PDF 받기</button></div>
+ <div class="readerGrid"><div id="paper">원본을 여는 중이에요.</div><section id="notes"></section></div>`
+ document.body.append(dialog);dialog.oncancel=closeReader;dialog.showModal()
+ try{
+   const pdf=await loadPDF(await originals(id))
+   if(reader!==r){pdf.destroy();return}
+   r.pdf=pdf;await showPage(num)
+ }catch{if(reader===r)el('paper').textContent='원본을 표시할 수 없어요. 원본 받기를 이용하세요.'}
+}
+function stopClass(r){
+ cancelAnimationFrame(r.animation)
+ if(r.rec?.state==='recording')r.rec.stop()
+ if(r.talking)window.speechSynthesis?.cancel()
+ r.talking=false
+}
+async function showPage(n){
+ const r=reader
+ if(!r?.pdf)return
+ stopClass(r)
+ n=Math.min(r.book.pages.length,Math.max(1,Math.round(n)||1))
+ r.num=n;r.canvas=null;r.tab='text';r.part=0;r.version=(r.version||0)+1
+ const v=r.version
+ el('pageNo').value=n;el('prevPage').disabled=n<=1;el('nextPage').disabled=n>=r.book.pages.length
+ el('paper').textContent='읽고 있어요.'
+ readerTab('text')
+ try{
+   const page=await r.pdf.getPage(n)
+   const canvas=await raster(page)
+   if(reader!==r||v!==r.version)return
+   r.canvas=canvas;canvas.setAttribute('aria-label',n+'쪽 원본')
+   el('paper').replaceChildren(canvas)
+   canvas.onclick=()=>canvas.classList.toggle('zoom')
+   for(const b of el('notes').querySelectorAll('[data-render]'))b.disabled=false
+ }catch{if(reader===r&&v===r.version)el('paper').textContent='이 쪽은 미리 볼 수 없어요.'}
+}
+function readerTab(tab){
+ const r=reader
+ stopClass(r);r.tab=tab
+ const p=r.book.pages[r.num-1]
+ const labels={text:'본문',images:'그림·표',study:'설명·문제',movie:'영상 강의'}
+ const disabled=r.canvas?'':'disabled data-render'
+ const lesson=lessonParts(p.text,r.part)
+ el('notes').innerHTML=`<div class="tabs">${Object.entries(labels).map(([k,t])=>`<button class="${tab===k?'active':''}" onclick="readerTab('${k}')">${t}</button>`).join('')}</div>
+ <small>출처 · ${esc(r.book.name)} ${r.num}쪽 ${p.ocr?'· OCR':''}</small><div id="pageBody"></div><p role="status" id="pageStatus"></p>`
+ const div=el('pageBody')
+ if(tab==='text'){
+   div.innerHTML=`<label>추출한 글<textarea id="pageText" rows="11" placeholder="추출된 글이 없어요. OCR을 실행하거나 직접 입력하세요.">${esc(p.text)}</textarea></label>
+   <div class="flex"><button class="primary" onclick="updateText()">수정 저장</button><button id="scan" ${disabled} onclick="rescan()">이 쪽 OCR</button></div>
+   <p class="sub">원본 PDF는 바뀌지 않아요. 글을 저장하면 검색과 수업에 반영돼요. 저장하지 않고 이동하면 수정 내용이 사라져요.</p>`
+ }else if(tab==='images'){
+   div.innerHTML=`<div class="flex"><button ${disabled} onclick="saveCrop(-1)">전체 쪽 PNG</button>
+   ${p.boxes.map((_,i)=>`<button ${disabled} onclick="saveCrop(${i})">그림 ${i+1} PNG</button>`).join('')}</div>
+   <label>표로 추정한 행<textarea id="tableEdit" rows="7" placeholder="자동으로 찾은 행이 없어요. 열은 탭으로 구분하세요.">${esc(p.table)}</textarea></label>
+   <button onclick="saveTable()">표 저장 · TSV 받기</button><p class="sub">글자 사이 간격으로 열을 추정해요. 복잡한 표와 스캔 이미지는 원본과 대조하세요.</p>`
+ }else if(!lesson){
+   div.innerHTML='<p>이 쪽에는 읽을 글이 없어요. 본문에서 OCR을 실행하거나 문장을 추가해 주세요.</p>'
+ }else{
+   div.innerHTML=`<label>학습할 구절<select id="excerpt" onchange="reader.part=+this.value;readerTab(reader.tab)">${lesson.parts.map((t,i)=>`<option value="${i}" ${r.part===i?'selected':''}>${i+1}. ${esc(t.slice(0,52))}</option>`).join('')}</select></label>`
+   if(tab==='study'){
+     const before=lesson.parts[r.part-1],after=lesson.parts[r.part+1]
+     div.innerHTML+=`<h3>핵심 표현 살펴보기</h3><p>이 구절에서 <b>‘${esc(lesson.word)}’</b>에 주목하세요. ${/[0-9]/.test(lesson.word)?'이 수가 무엇을 세거나 나타내는지 단위를 찾아보세요.':'이 표현이 가리키는 것을 앞뒤 문장에서 찾아 자기 말로 바꿔 보세요.'}</p>
+     <div class="result">${esc([before,lesson.sentence,after].filter(Boolean).join(' '))}</div>
+     <h3 style="margin-top:18px">빈칸에 들어갈 말은?</h3><p>${esc(lesson.question)}</p>
+     <form id="cloze" class="search"><input required id="guess" aria-label="빈칸의 답" autocomplete="off"><button class="primary">채점</button></form>
+     <details><summary>정답 확인</summary>${esc(lesson.word)}</details>
+     <button class="soft" onclick="askPage()">이 구절 쉽게 설명하기 · AI</button><div id="explain"></div>`
+     el('cloze').onsubmit=e=>{
+       e.preventDefault()
+       el('pageStatus').textContent=el('guess').value.trim().toLowerCase()===lesson.word.toLowerCase()?'정답이에요! '+lesson.sentence:'원문에서 빠진 표현을 다시 찾아보세요.'
+     }
+   }else{
+     div.innerHTML+=`<canvas id="clip" width="960" height="540"></canvas>
+     <div class="flex"><button class="primary" ${disabled} onclick="runClass(false)">▶ 18초 강의</button>
+     <button ${disabled} onclick="runClass(true)">영상 저장 · 무음</button><button onclick="stopClass(reader)">정지</button></div>
+     <label class="flex"><input type="checkbox" style="width:auto" id="narrate" ${'speechSynthesis' in window?'':'disabled'}> 음성으로 읽기</label>
+     <small>원문, 빈칸 문제, 정답 순으로 보여 줘요. 저장 중에는 화면을 열어 두세요.</small>`
+     classFrame(el('clip'),r,lesson,0)
+   }
+ }
+}
+async function updateText(){
+ const r=reader,p=r.book.pages[r.num-1],old=p.text
+ p.text=el('pageText').value;r.part=0
+ try{await storeBook(r.book);await reloadBooks();if(r===reader)el('pageStatus').textContent='검색 자료에 반영했어요.'}
+ catch{p.text=old;if(r===reader)el('pageStatus').textContent='저장 공간을 확인하세요.'}
+}
+async function rescan(){
+ const r=reader,v=r.version,out=el('pageStatus'),b=el('scan')
+ out.textContent='글자를 읽고 있어요.';b.disabled=true
+ let worker
+ try{
+   worker=await ocrWorker(el('ocrLang').value)
+   const scan=await readScan(worker,await r.pdf.getPage(r.num))
+   if(r!==reader||v!==r.version||!out.isConnected)return
+   if(!scan.text){out.textContent='글을 찾지 못했어요.';return}
+   el('pageText').value=scan.text
+   out.textContent='인식 결과를 확인한 후 수정 저장을 누르세요.'
+   const p=r.book.pages[r.num-1];p.ocr=true;if(scan.table)p.table=scan.table
+ }catch{out.textContent='문자를 인식하지 못했어요. 연결과 자료를 확인하세요.'}
+ finally{b.disabled=false;await worker?.terminate()}
+}
+function saveCrop(i){
+ const r=reader,c=r.canvas
+ const [x,y,w,h]=i<0?[0,0,1,1]:r.book.pages[r.num-1].boxes[i]
+ const im=document.createElement('canvas');im.width=Math.ceil(w*c.width);im.height=Math.ceil(h*c.height)
+ im.getContext('2d').drawImage(c,-x*c.width,-y*c.height)
+ im.toBlob(blob=>{if(blob)download('page-'+r.num+(i<0?'':'-image-'+(i+1))+'.png',blob)})
+}
+async function saveTable(){
+ const r=reader,p=r.book.pages[r.num-1];p.table=el('tableEdit').value
+ if(!p.table.trim()){el('pageStatus').textContent='저장할 표가 없어요.';return}
+ await storeBook(r.book)
+ const tsv=p.table.split(/\r?\n/).map(row=>row.split('\t').map(cell=>/^\s*[=+@-]/.test(cell)?"'"+cell:cell).join('\t')).join('\r\n')
+ download('page-'+r.num+'.tsv',new Blob(['\ufeff',tsv],{type:'text/tab-separated-values'}))
+}
+function askPage(){
+ const r=reader,p=r.book.pages[r.num-1],s=lessonParts(p.text,r.part)
+ const q='다음 구절을 쉬운 예시로 설명한 뒤 연습 문제를 내 주세요. '+s.sentence
+ const prompt=tutorPrompt(q,[{name:r.book.name,heading:r.num+'쪽',body:p.text.slice(Math.max(0,p.text.indexOf(s.sentence)-900),p.text.indexOf(s.sentence)+1800)}])
+ const box=el('explain')
+ box.innerHTML=`<p>보낼 내용을 확인하세요. 복사해서 ChatGPT에 붙여 넣을 수 있어요.</p><textarea readonly rows="5"></textarea><div class="flex"><button>설명 요청 복사</button>${location.hostname==='127.0.0.1'?'<button id="direct">설명 생성</button>':''}</div><pre></pre>`
+ const field=box.querySelector('textarea');field.value=prompt
+ box.querySelector('button').onclick=async()=>{try{await navigator.clipboard.writeText(prompt);box.querySelector('pre').textContent='복사했어요.'}catch{field.select()}}
+ if(el('direct'))el('direct').onclick=e=>generateAnswer(e.target,box.querySelector('pre'),prompt)
+}
+
+function lessonLines(g,s,max){
+ let rows=[],line=''
+ for(const c of s){
+   if(g.measureText(line+c).width>max){rows.push(line);line=''}
+   line+=c
+ }
+ if(line)rows.push(line)
+ return rows
+}
+function classFrame(canvas,r,s,time){
+ const g=canvas.getContext('2d'),step=Math.min(2,Math.floor(time/6))
+ g.fillStyle='#114e45';g.fillRect(0,0,960,540)
+ if(r.canvas){
+   const scale=Math.min(314/r.canvas.width,430/r.canvas.height)
+   const w=r.canvas.width*scale,h=r.canvas.height*scale
+   g.drawImage(r.canvas,30+(314-w)/2,(520-h)/2,w,h)
+ }
+ g.fillStyle='#b2ecd6';g.font='22px sans-serif'
+ g.fillText(r.book.name.slice(0,28)+' · '+r.num+'쪽',374,61,550)
+ g.font='bold 34px sans-serif';g.fillStyle='#ffda83'
+ const header=['함께 읽어요','빈칸을 채워 보세요','정답을 확인해요'][step]
+ g.fillText(header,374,124)
+ const body=step===1?s.question:s.sentence
+ let rows=[]
+ for(let size=34;size>=18;size-=2){
+   g.font='bold '+size+'px sans-serif'
+   rows=lessonLines(g,body,550)
+   if(rows.length*size*1.4<286)break
+ }
+ g.fillStyle='#fff'
+ rows.forEach((line,i)=>g.fillText(line,374,187+i*parseInt(g.font.match(/\d+/)[0])*1.4))
+ if(step===2){g.fillStyle='#ffda83';g.font='bold 32px sans-serif';g.fillText('정답  '+s.word,374,484,540)}
+ g.fillStyle='#ffda83';g.fillRect(0,530,960*time/18,10)
+ return step
+}
+function runClass(record){
+ const r=reader,c=el('clip'),status=el('pageStatus'),lesson=lessonParts(r.book.pages[r.num-1].text,r.part)
+ stopClass(r)
+ if(record){
+   const type=window.MediaRecorder&&['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m))
+   if(!type||!c.captureStream){status.textContent='Chrome 또는 Edge에서 영상 저장을 시도해 주세요.';return}
+   const stream=c.captureStream(24),chunks=[],num=r.num
+   try{
+     const rec=r.rec=new MediaRecorder(stream,{mimeType:type})
+     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+     rec.onstop=()=>{
+       stream.getTracks().forEach(t=>t.stop())
+       if(rec.finished&&chunks.length){
+         download('lesson-page-'+num+(type.includes('mp4')?'.mp4':'.webm'),new Blob(chunks,{type}))
+         status.textContent='영상을 저장했어요.'
+       }
+     }
+     rec.start()
+   }catch{stream.getTracks().forEach(t=>t.stop());status.textContent='영상 저장을 시작하지 못했어요.';return}
+ }
+ r.talking=!record&&el('narrate').checked
+ let prev=-1
+ const start=performance.now()
+ function frame(){
+   const time=Math.min(18,(performance.now()-start)/1000)
+   const step=classFrame(c,r,lesson,time)
+   if(step!==prev&&r.talking){
+     speechSynthesis.cancel()
+     const u=new SpeechSynthesisUtterance([lesson.sentence,'빈칸에 들어갈 말을 떠올려 보세요.','정답은 '+lesson.word+'입니다.'][step])
+     u.lang='ko-KR';speechSynthesis.speak(u)
+   }
+   prev=step;status.textContent=(record?'저장 중 · ':'')+Math.floor(time)+' / 18초'
+   if(time<18)r.animation=requestAnimationFrame(frame)
+   else if(record){r.rec.finished=true;r.rec.stop()}
+ }
+ frame()
+}
+
 const el=id=>document.getElementById(id), main=el('main')
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const key='dt.study.v1',days=['일','월','화','수','목','금','토']
@@ -351,7 +923,7 @@ let anim=0,timeout,selected=dateKey(),editing='',current=0,query='',profile=0
 function fresh(name){return {name,events:[],history:[],docs:[]}}
 function valid(s){
  const day=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&dateKey(new Date(d+'T12:00:00'))===d
- return Array.isArray(s)&&s.length>0&&s.every(u=>typeof u.name==='string'&&u.name.length<=18&&
+ return Array.isArray(s)&&s.length>0&&s.every(u=>(!u.shelf||typeof u.shelf==='string')&&typeof u.name==='string'&&u.name.length<=18&&
  Array.isArray(u.events)&&u.events.every(e=>typeof e.id==='string'&&/^[a-z0-9-]+$/.test(e.id)&&day(e.date)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(e.time)&&typeof e.done==='boolean'&&typeof e.title==='string'&&e.title.length<=64)&&
  Array.isArray(u.history)&&u.history.every(h=>Number.isInteger(h.id)&&!!bank[h.id]&&typeof h.ok==='boolean'&&day(h.date))&&
  Array.isArray(u.docs)&&u.docs.every(d=>typeof d.name==='string'&&typeof d.body==='string'))
@@ -388,7 +960,7 @@ function render(){
  el('nav').innerHTML=Object.entries(nav).map(([k,v])=>`<a href="#${k}" ${k===active?'aria-current="page"':''}>${v}</a>`).join('')
  el('account').textContent=me().name+' ⌄'
  document.title=(nav[active]||'기록 관리')+' · DeepTutor'
- views[active]();window.scrollTo(0,0)
+ closeReader();views[active]();window.scrollTo(0,0)
 }
 function art(){
  let dots=''
@@ -412,6 +984,7 @@ function home(){
  const due=cards.filter(c=>c.seen&&c.due<=today).length
  const counts=Array.from({length:7},(_,i)=>{const d=shiftDay(today,i-6);return {day:days[new Date(d+'T12:00:00').getDay()],n:h.filter(x=>x.date===d).length}})
  selected=today
+ reloadBooks()
  main.innerHTML=`<div class="row head"><h1>오늘의 공부</h1><span class="sub">${pretty(today)}</span></div>
  <div class="grid"><div class="stack">
  <div class="hero"><article><span class="badge">오늘의 수학 &nbsp;·&nbsp; 덧셈</span><h2>10을 만들어 더하기</h2><p>구슬을 옮겨 8 + 5를 풀어 보세요.</p><button onclick="go('studio')">시작하기 &nbsp; →</button></article>${art()}</div>
@@ -425,7 +998,7 @@ function home(){
  <div class="card"><div class="row"><h2>최근 7일</h2><small>풀이 수</small></div>
  <div class="chart">${counts.map(c=>`<div><b>${c.n}</b><i style="height:${Math.round(90*c.n/Math.max(1,...counts.map(o=>o.n)))}px"></i><small>${c.day}</small></div>`).join('')}</div>
  <div class="row"><span>한 주 동안 푼 문제</span><b>${counts.reduce((n,c)=>n+c.n,0)}개</b></div></div>
- <button class="card row" onclick="go('library')">학습 자료 검색 <span>${library.length+me().docs.length}개 &nbsp; →</span></button></aside></div>`
+ <button class="card row" onclick="go('library')">학습 자료 검색 <span><span id="docCount">${library.length+me().docs.length+bookIndex.length}</span>개 &nbsp; →</span></button></aside></div>`
 }
 function plan(){
  const week=Array.from({length:7},(_,i)=>shiftDay(selected,i-(new Date(selected+'T12:00:00').getDay()+6)%7))
@@ -463,15 +1036,16 @@ function toggleTask(id){const e=me().events.find(x=>x.id===id);e.done=!e.done;sa
 
 
 function searchPage(){
- main.innerHTML=heading('학습 자료실','자료를 검색하고, 출처와 함께 질문을 만들어 보세요.')+`<div class="grid"><section class="card">
+ main.innerHTML=heading('학습 자료실','자료를 검색하고, 출처와 함께 질문을 만들어 보세요.')+pdfPanel()+`<div class="grid"><section class="card">
  <form class="search" id="find"><input aria-label="질문" id="q" placeholder="예) 연필 한 타스는 몇 자루일까?" maxlength="400" value="${esc(query)}" required><button class="primary">검색</button></form>
  <div class="flex" style="margin:14px 0">${['10 만들기','연필 한 타스','그림자'].map(q=>`<button class="soft" onclick="lookup('${q}')">${q}</button>`).join('')}</div>
  <div id="hits" aria-live="polite"></div></section>
- <aside class="card"><h2>내 자료 · ${me().docs.length}개</h2><p class="sub">이 학습자의 브라우저에만 추가해요. 한 파일당 200KB 이하의 텍스트를 선택하세요.</p>
+ <aside class="card"><h2>내 텍스트 · ${me().docs.length}개</h2><p class="sub">이 학습자의 브라우저에만 추가해요. 한 파일당 200KB 이하의 텍스트를 선택하세요.</p>
  <label class="button" for="file">＋ 문서 추가 (.md, .txt)</label><input type="file" hidden id="file" accept=".md,.txt" onchange="importDoc(this)">
  ${me().docs.map((d,i)=>`<div class="task"><span>${esc(d.name)}</span><button onclick="delDoc(${i})">삭제</button></div>`).join('')}
  <div class="task"><h3>기본 자료 · ${library.length}개</h3></div>
  ${library.map(d=>`<details><summary>${esc(d.body.split('\n')[0].slice(2))}</summary><pre>${esc(d.body.slice(d.body.indexOf('\n')))}</pre><small>${esc(d.name)}</small></details>`).join('')}</aside></div>`
+ listBooks();reloadBooks()
  el('find').onsubmit=e=>{e.preventDefault();lookup(el('q').value)}
  if(query)lookup(query)
  else el('hits').innerHTML='<div class="empty">위의 예시를 누르거나 질문을 입력하세요.</div>'
@@ -487,29 +1061,30 @@ async function importDoc(input){
 function delDoc(i){if(confirm('선택한 문서를 삭제할까요?')){me().docs.splice(i,1);save();searchPage()}}
 function lookup(value){
  query=value.trim();el('q').value=query
- const hits=indexDocs([...library,...me().docs])(query)
+ const hits=indexDocs([...library,...me().docs,...pdfDocs(bookIndex)])(query)
  const div=el('hits')
  if(!hits.length){div.innerHTML='<p>근거를 찾지 못했어요. 다른 단어나 자료를 사용해 보세요.</p>';return}
  const prompt=tutorPrompt(query,hits)
- div.innerHTML=`<div class="result"><small>가장 가까운 원문 · [1]</small><h3>${esc(hits[0].title)}</h3>${esc(hits[0].body)}</div>
+ div.innerHTML=`<div class="result"><small>가장 가까운 원문 · [1]</small><h3>${esc(hits[0].title)}</h3>${esc(hits[0].body)}${hits[0].bookId?`<br><button class="soft" onclick="openBook('${hits[0].bookId}',${hits[0].page})">이 쪽에서 공부하기 →</button>`:''}</div>
  <p>아래 근거를 포함한 질문을 복사해 ChatGPT에 붙여 넣으면 설명을 받을 수 있어요.</p>
  <div class="flex"><button id="copy" class="primary">질문과 근거 복사</button>
  ${location.hostname==='127.0.0.1'?' <button id="ask">로컬 서버로 답변 생성</button>':''}</div>
  <details id="prompt"><summary>보낼 내용 확인</summary><textarea id="prepared" rows="8" readonly>${esc(prompt)}</textarea></details><pre id="reply"></pre>
- <h3>참고한 자료</h3>${hits.map((h,i)=>`<details><summary>[${i+1}] ${esc(h.name)} · ${esc(h.heading||h.title)}</summary>${esc(h.body)}</details>`).join('')}`
+ <h3>참고한 자료</h3>${hits.map((h,i)=>`<details><summary>[${i+1}] ${esc(h.name)}${h.bookId?"":" · "+esc(h.heading||h.title)}</summary>${esc(h.body)}${h.bookId?`<button class="soft" onclick="openBook('${h.bookId}',${h.page})">원본 ${h.page}쪽 보기</button>`:''}</details>`).join('')}`
  el('copy').onclick=async()=>{
    try{await navigator.clipboard.writeText(prompt);notify('질문과 근거를 복사했어요.')}
    catch{el('prompt').open=true;el('prepared').select();notify('선택한 내용을 직접 복사해 주세요.')}
  }
- if(el('ask'))el('ask').onclick=async e=>{
+ if(el('ask'))el('ask').onclick=e=>generateAnswer(e.target,el('reply'),prompt)
+}
+async function generateAnswer(button,out,prompt){
    if(!confirm('표시된 질문과 근거를 로컬 서버에 설정한 AI 제공자에게 전송할까요? 비용이 발생할 수 있어요.'))return
-   const out=el('reply');e.target.disabled=true;out.textContent='답변을 작성하고 있어요.'
+   button.disabled=true;out.textContent='답변을 작성하고 있어요.'
    try{
      const r=await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt})})
      const result=await r.json();out.textContent=result.answer||result.error
    }catch{out.textContent='로컬 서버를 확인하세요.'}
-   finally{e.target.disabled=false}
- }
+   finally{button.disabled=false}
 }
 let mode='due',last=-1
 function quiz(){
@@ -534,7 +1109,7 @@ function answer(i){
  el('feedback').innerHTML=`<div class="result"><h3>${ok?'정답이에요!':'정답은 '+opts[right]+'예요.'}</h3><p>${why}</p><small>다음 복습 · ${due}</small></div><p></p><button class="primary" onclick="quiz()">다음 →</button>`
 }
 function switchUser(n){
- profile=n;query='';selected=dateKey();mode='due';last=-1
+ resetBooks();profile=n;query='';selected=dateKey();mode='due';last=-1
  go('home')
 }
 function settings(){
@@ -544,8 +1119,8 @@ function settings(){
  <form class="task" id="newUser"><span><input maxlength="18" placeholder="새 별명" aria-label="새 별명" required id="nick"></span><button class="primary">추가</button></form>
  <div class="task"><button class="danger" onclick="removeUser()">현재 학습자와 기록 삭제</button></div></section>
  <aside class="card"><h2>기록 보관</h2>
- <p>모든 학습자의 일정, 풀이 기록, 추가한 문서 원문을 한 파일로 저장해요. 개인 백업은 공개 저장소에 올리지 마세요.</p>
- <button onclick="download('deeptutor-backup.json',new Blob([JSON.stringify(users)],{type:'application/json'}))">전체 백업</button>
+ <p>모든 학습자의 일정, 풀이 기록, 텍스트 문서를 저장해요. PDF는 자료실에서 교재별로 비공개 백업을 받으세요. 개인 백업은 공개 저장소에 올리지 마세요.</p>
+ <button onclick="download('deeptutor-backup.json',new Blob([JSON.stringify(users)],{type:'application/json'}))">기록 백업 (PDF 제외)</button>
  <label class="button" for="restore">백업 불러오기</label><input id="restore" hidden type="file" accept=".json" onchange="restoreData(this)">
  <small style="display:block">브라우저의 사이트 데이터를 지우면 학습 기록도 사라져요. 같은 도메인의 다른 페이지에서도 브라우저 저장소에 접근할 수 있어요.</small></aside></div>`
  el('newUser').onsubmit=e=>{
@@ -554,8 +1129,14 @@ function settings(){
    users.push(fresh(n));save();switchUser(users.length-1)
  }
 }
-function removeUser(){
+async function removeUser(){
  if(!confirm('현재 학습자의 모든 자료, 일정과 풀이 기록이 삭제됩니다. 계속할까요?'))return
+ if(importJob)return notify('먼저 PDF 가져오기를 마쳐 주세요.')
+ if(me().shelf){
+   const owner=me().shelf
+   try{await eraseBooks((await ownedBooks(owner)).map(b=>b.id))}catch{return notify('PDF 삭제를 완료하지 못했어요.')}
+   if(me().shelf!==owner)return
+ }
  users.splice(profile,1);if(!users.length)users.push(fresh('학습자 1'))
  save();switchUser(0)
 }
@@ -564,7 +1145,13 @@ async function restoreData(input){
    const f=input.files[0];if(!f||f.size>15000000)throw Error()
    const data=JSON.parse(await f.text())
    if(!valid(data))throw Error()
-   if(!confirm('현재 모든 기록을 백업 파일의 내용으로 바꿀까요?'))return
+   if(!confirm('PDF는 유지하고 다른 기록을 백업 파일의 내용으로 바꿀까요?'))return
+   if(importJob)return notify('먼저 PDF 가져오기를 마쳐 주세요.')
+   for(const u of data){
+     const prior=users.find(a=>a.shelf&&a.shelf===u.shelf&&a.name===u.name)
+     if(!prior)delete u.shelf
+   }
+   for(const u of users)if(u.shelf&&!data.some(d=>d.shelf===u.shelf))data.push({...fresh(u.name.slice(0,12)+' (PDF)'),shelf:u.shelf})
    localStorage.setItem(key,JSON.stringify(data))
    persistent=true;users=data;save();switchUser(0)
  }catch{notify('백업 형식과 저장 공간을 확인하세요.')}

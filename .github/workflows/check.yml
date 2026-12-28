@@ -18,4 +18,5 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/build.py --check
       - run: node tests/core.cjs
+      - run: node tests/pdf.cjs
       - run: python3 tests/server.py
