@@ -1,0 +1,29 @@
+name: Package PDF and OCR libraries
+on:
+  push:
+    branches: [main]
+    paths: ['pdf/package-lock.json', 'pdf/assets.py']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix pdf --ignore-scripts --no-audit --no-fund
+      - run: python3 pdf/assets.py
+      - name: Publish pinned assets only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f pdf/assets
+          if ! git diff --cached --quiet; then
+            git commit -m "Bundle same-origin PDF.js and OCR runtime files"
+            git push origin HEAD:main
+          fi
