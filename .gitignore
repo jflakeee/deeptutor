@@ -1,0 +1,22 @@
+# Local study data and provider credentials must stay out of public history
+.env*
+*.pem
+*.key
+*.db*
+*.sqlite*
+*.jsonl
+*.ics
+*.pdf
+*.mp4
+*.webm
+*.zip
+*.log
+data/
+private/
+.deeptutor/
+.venv/
+node_modules/
+__pycache__/
+dist/
+.DS_Store
+deeptutor-backup*.json
